@@ -20,8 +20,9 @@ jobs:
       - name: Get latest version
         id: version
         run: |
-          TAG="$(git ls-remote --tags --refs "https://git.busybox.net/busybox" | awk -F/ '{print $NF}' | grep -E '^[0-9]+_[0-9]+_[0-9]+$' | sort -V | tail -1)"
-          VERSION="$(echo "$TAG" | tr '_' '.')"
+          # TAG="$(git ls-remote --tags --refs "https://git.busybox.net/busybox" | awk -F/ '{print $NF}' | grep -E '^[0-9]+_[0-9]+_[0-9]+$' | sort -V | tail -1)"
+          # VERSION="$(echo "$TAG" | tr '_' '.')"
+          TAG=1.38.0
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
@@ -60,7 +61,7 @@ jobs:
             bash -c '
               set -e
               cd "$(mktemp -d)"
-              git clone --filter="blob:none" --quiet "https://git.busybox.net/busybox" && cd busybox
+              git clone --filter="blob:none" --quiet "https://github.com/robang74/busybox" && cd busybox
               git checkout "${{ needs.check.outputs.tag }}"
               if [ "$(uname -m)" != "x86_64" ]; then
                 sed -i "/ENABLE_SHA1_HWACCEL/,/#endif/ { /sha1_process_block64_shaNI/ s/^.*$/\t\t#if defined(__GNUC__) \\&\\& (defined(__i386__) || defined(__x86_64__))\n\t\t|| ctx->process_block == sha1_process_block64_shaNI\n\t\t#endif/; }" libbb/hash_md5_sha.c
@@ -72,14 +73,16 @@ jobs:
               make defconfig
               sed -e "s/.*\<CONFIG_STATIC\>.*/CONFIG_STATIC=y/" \
                   -e "s/.*\<CONFIG_TC\>.*/# CONFIG_TC is not set/" -i .config
-              bash make_single_applets.sh || true
-              find . -type f -executable -name "busybox_[A-Z]*" | while read -r f; do
-                name="$(basename "$f" | sed "s/^busybox_//;s/^bb_//" | tr "[:upper:]_" "[:lower:]-")"
-                strip --strip-all "$f" 2>/dev/null
-                cp -f "$f" "/output/$name"
-              done
-              cp -f /output/test1 "/output/["
-              cp -f /output/test2 "/output/[["
+              make -j$(nproc)
+              strip --strip-all busybox 2>/dev/null
+              #bash make_single_applets.sh || true
+              #find . -type f -executable -name "busybox_[A-Z]*" | while read -r f; do
+              #  name="$(basename "$f" | sed "s/^busybox_//;s/^bb_//" | tr "[:upper:]_" "[:lower:]-")"
+              #  strip --strip-all "$f" 2>/dev/null
+              #  cp -f "$f" "/output/$name"
+              #done
+              #cp -f /output/test1 "/output/["
+              #cp -f /output/test2 "/output/[["
               cp -f LICENSE "/output/LICENSE"
             '
 
