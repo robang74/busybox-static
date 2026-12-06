@@ -2,8 +2,8 @@ name: Build Busybox
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 0 * * 0" # Weekly
+  #schedule:
+  #  - cron: "0 0 * * 0" # Weekly
 
 permissions:
   contents: write
