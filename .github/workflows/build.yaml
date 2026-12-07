@@ -198,10 +198,13 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v6
         with:
-          name: busybox-${{ matrix.arch }}-linux
-          path: |
-            busybox-multibins-${{ matrix.arch }}-linux.tar.xz
-            busybox-singlebin-${{ matrix.arch }}-linux.tar.xz
+          name: busybox-multibins-${{ matrix.arch }}-linux.tar.xz
+          path: busybox-multibins-${{ matrix.arch }}-linux.tar.xz
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: busybox-singlebin-${{ matrix.arch }}-linux.tar.xz
+          path: busybox-singlebin-${{ matrix.arch }}-linux.tar.xz
 
   release:
     name: Release
