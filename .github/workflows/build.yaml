@@ -1,11 +1,32 @@
 # RAF: multibins in original, and singlebin added later
 #      two different solutions for two different needs
 # v2 : adding cache to fasten the building processes
+# v3 : options selection about the building jobrun
 
 name: Build Busybox
 
 on:
   workflow_dispatch:
+    inputs:
+      check_latest_version:
+        description: Check BusyBox for the latest version
+        type: boolean
+        required: true
+        default: true
+      check_existing_release:
+        description: Skip the build if a release for this version already exists
+        type: boolean
+        required: true
+        default: true
+      reuse_build_cache:
+        description: Reuse cached build output when available
+        type: boolean
+        required: true
+        default: true
+      busybox_tag:
+        description: BusyBox source tag (required if the latest-version check is off; e.g. 1_37_0)
+        type: string
+        required: false
   schedule:
     - cron: "0 0 * * 0" # Weekly
 
@@ -23,19 +44,33 @@ jobs:
     steps:
       - name: Get latest version
         id: version
+        env:
+          CHECK_LATEST_VERSION: ${{ github.event_name != 'workflow_dispatch' || inputs.check_latest_version }}
+          BUSYBOX_TAG: ${{ inputs.busybox_tag }}
         run: |
-          TAG="$(git ls-remote --tags --refs "https://git.busybox.net/busybox" | awk -F/ '{print $NF}' | grep -E '^[0-9]+_[0-9]+_[0-9]+$' | sort -V | tail -1)"
+          if [ "$CHECK_LATEST_VERSION" = "true" ]; then
+            TAG="$(git ls-remote --tags --refs "https://git.busybox.net/busybox" | awk -F/ '{print $NF}' | grep -E '^[0-9]+_[0-9]+_[0-9]+$' | sort -V | tail -1)"
+          else
+            TAG="$BUSYBOX_TAG"
+          fi
+          if ! [[ "$TAG" =~ ^[0-9]+_[0-9]+_[0-9]+$ ]]; then
+            echo "::error::Invalid or missing BusyBox tag '$TAG'. Provide a tag like 1_37_0, or enable the latest-version check."
+            exit 1
+          fi
           VERSION="$(echo "$TAG" | tr '_' '.')"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
       - name: Check if release exists
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          CHECK_EXISTING_RELEASE: ${{ github.event_name != 'workflow_dispatch' || inputs.check_existing_release }}
         run: |
           VERSION="${{ steps.version.outputs.version }}"
-          if gh release view "$VERSION" --repo "${{ github.repository }}" &>/dev/null; then
+          if [ "$CHECK_EXISTING_RELEASE" != "true" ]; then
+            echo "Existing-release check disabled; building $VERSION"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          elif gh release view "$VERSION" --repo "${{ github.repository }}" &>/dev/null; then
             echo "Release $VERSION already exists, skipping build"
             echo "should_build=false" >> "$GITHUB_OUTPUT"
           else
@@ -61,13 +96,16 @@ jobs:
       - name: Cache build output
         id: build-cache
         uses: actions/cache@v4
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.reuse_build_cache }}
         with:
           path: output
           key: busybox-build-${{ matrix.arch }}-${{ needs.check.outputs.tag }}-${{ hashFiles('.github/workflows/build.yaml') }}
 
       - name: Build
+        env:
+          CHECK_BUILD_CACHE: ${{ github.event_name != 'workflow_dispatch' || inputs.reuse_build_cache }}
         run: |
-          if [ -f output/.build-complete ]; then
+          if [ "$CHECK_BUILD_CACHE" = "true" ] && [ -f output/.build-complete ]; then
             echo "Complete build output restored from cache; skipping compilation"
             exit 0
           fi
