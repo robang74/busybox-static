@@ -160,7 +160,8 @@ jobs:
             bash -c '
               set -e
               cd "$(mktemp -d)"
-              git clone --filter="blob:none" --quiet "https://git.busybox.net/busybox" && cd busybox
+              URL="https://git.busybox.net/busybox"
+              git clone --filter="blob:none" --quiet "$URL" && cd busybox
               git checkout "${{ needs.check.outputs.tag }}"
               if [ "$(uname -m)" != "x86_64" ]; then
                 sed -i "/ENABLE_SHA1_HWACCEL/,/#endif/ { /sha1_process_block64_shaNI/ s/^.*$/\t\t#if defined(__GNUC__) \\&\\& (defined(__i386__) || defined(__x86_64__))\n\t\t|| ctx->process_block == sha1_process_block64_shaNI\n\t\t#endif/; }" libbb/hash_md5_sha.c
@@ -172,6 +173,11 @@ jobs:
               make defconfig
               sed -e "s/.*\<CONFIG_STATIC\>.*/CONFIG_STATIC=y/" \
                   -e "s/.*\<CONFIG_TC\>.*/# CONFIG_TC is not set/" -i .config
+
+              printf "Upstream: "$URL"\nTag: %s\nArchitecture: %s\n" \
+                "${{ needs.check.outputs.tag }}" "${{ matrix.arch }}" > BUILD-INFO
+              tar -cJf "busybox-source-${{ matrix.arch }}-linux.tar.xz" \
+                --exclude=.git -C .. busybox
 
               make -j"$(nproc)"
               strip --strip-all busybox
@@ -195,16 +201,21 @@ jobs:
           tar -cJf "busybox-multibins-${{ matrix.arch }}-linux.tar.xz" -C output/multibins .
           tar -cJf "busybox-singlebin-${{ matrix.arch }}-linux.tar.xz" -C output/singlebin .
 
-      - name: Upload artifact
+      - name: Upload multibins artifact
         uses: actions/upload-artifact@v6
         with:
           name: busybox-multibins-${{ matrix.arch }}-linux.tar.xz
           path: busybox-multibins-${{ matrix.arch }}-linux.tar.xz
-      - name: Upload artifact
+      - name: Upload singlebin artifact
         uses: actions/upload-artifact@v6
         with:
           name: busybox-singlebin-${{ matrix.arch }}-linux.tar.xz
           path: busybox-singlebin-${{ matrix.arch }}-linux.tar.xz
+      - name: Upload BusyBox source artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: busybox-source-${{ matrix.arch }}-linux
+          path: busybox-source-${{ matrix.arch }}-linux.tar.xz
 
   release:
     name: Release
