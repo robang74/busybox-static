@@ -1,3 +1,6 @@
+# RAF: multibins in original, and singlebin added later
+#      two different solutions for two different needs
+
 name: Build Busybox
 
 on:
@@ -53,7 +56,7 @@ jobs:
 
       - name: Build
         run: |
-          mkdir -p output
+          mkdir -p output/multibins output/singlebin
           docker run --rm \
             -v "$PWD/output:/output" \
             "ghcr.io/pkgforge/devscripts/alpine-builder:${{ matrix.arch }}" \
@@ -72,27 +75,35 @@ jobs:
               make defconfig
               sed -e "s/.*\<CONFIG_STATIC\>.*/CONFIG_STATIC=y/" \
                   -e "s/.*\<CONFIG_TC\>.*/# CONFIG_TC is not set/" -i .config
+
+              make -j"$(nproc)"
+              strip --strip-all busybox
+              cp -f busybox /output/singlebin/busybox
+
               bash make_single_applets.sh || true
               find . -type f -executable -name "busybox_[A-Z]*" | while read -r f; do
                 name="$(basename "$f" | sed "s/^busybox_//;s/^bb_//" | tr "[:upper:]_" "[:lower:]-")"
                 strip --strip-all "$f" 2>/dev/null
-                cp -f "$f" "/output/$name"
+                cp -f "$f" "/output/multibins/$name"
               done
-              cp -f /output/test1 "/output/["
-              cp -f /output/test2 "/output/[["
-              cp -f LICENSE "/output/LICENSE"
+              cp -f /output/multibins/test1 "/output/multibins/["
+              cp -f /output/multibins/test2 "/output/multibins/[["
             '
 
       - name: Package
         run: |
-          cp -f LICENSE output/LICENSE
-          tar -cJf "busybox-${{ matrix.arch }}-linux.tar.xz" -C output .
+          cp -f LICENSE output/multibins/LICENSE
+          cp -f LICENSE output/singlebin/LICENSE
+          tar -cJf "busybox-multibins-${{ matrix.arch }}-linux.tar.xz" -C output/multibins .
+          tar -cJf "busybox-singlebin-${{ matrix.arch }}-linux.tar.xz" -C output/singlebin .
 
       - name: Upload artifact
         uses: actions/upload-artifact@v6
         with:
           name: busybox-${{ matrix.arch }}-linux
-          path: "busybox-${{ matrix.arch }}-linux.tar.xz"
+          path: |
+            busybox-multibins-${{ matrix.arch }}-linux.tar.xz
+            busybox-singlebin-${{ matrix.arch }}-linux.tar.xz
 
   release:
     name: Release
@@ -113,6 +124,6 @@ jobs:
           body: |
             Busybox ${{ needs.check.outputs.version }} standalone static binaries.
 
-            All applets built individually with static musl linking on Alpine.
+            Includes individually built applets and a single multicall binary for each architecture, statically linked with musl on Alpine.
           files: artifacts/*
           make_latest: true
