@@ -49,6 +49,10 @@
 
 name: Build Busybox
 
+env:
+  SRC_GIT_URL: https://git.busybox.net/busybox
+  SRC_DLS_URL: https://busybox.net/downloads
+
 on:
   workflow_dispatch:
     inputs:
@@ -68,7 +72,7 @@ on:
         required: true
         default: true
       busybox_tag:
-        description: BusyBox source tag (required if the latest-version check is off; e.g. 1_37_0)
+        description: BusyBox source tag (required if the latest-version check is off; e.g. 1_38_0)
         type: string
         required: false
   schedule:
@@ -93,7 +97,7 @@ jobs:
           BUSYBOX_TAG: ${{ inputs.busybox_tag }}
         run: |
           if [ "$CHECK_LATEST_VERSION" = "true" ]; then
-            TAG="$(git ls-remote --tags --refs "https://git.busybox.net/busybox" | awk -F/ '{print $NF}' | grep -E '^[0-9]+_[0-9]+_[0-9]+$' | sort -V | tail -1)"
+            TAG="$(git ls-remote --tags --refs "$SRC_GIT_URL" | awk -F/ '{print $NF}' | grep -E '^[0-9]+_[0-9]+_[0-9]+$' | sort -V | tail -1)"
           else
             TAG="$BUSYBOX_TAG"
           fi
@@ -124,7 +128,7 @@ jobs:
 
   build:
     name: Build (${{ matrix.arch }})
-    needs: check
+    needs: [check, sources]
     if: needs.check.outputs.should_build == 'true'
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     strategy:
@@ -133,6 +137,12 @@ jobs:
         arch: [x86_64, aarch64]
     steps:
       - uses: actions/checkout@v6
+
+      - name: Download selected BusyBox source artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: busybox-source-input
+          path: sources
 
       - name: Prepare output directories
         run: mkdir -p output/multibins output/singlebin
@@ -143,7 +153,7 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.reuse_build_cache }}
         with:
           path: output
-          key: busybox-build-${{ matrix.arch }}-${{ needs.check.outputs.tag }}-${{ hashFiles('.github/workflows/build.yaml') }}
+          key: busybox-build-${{ matrix.arch }}-${{ needs.check.outputs.tag }}-${{ hashFiles('.github/workflows/build.yaml', 'buildmake.sh') }}
 
       - name: Build
         env:
@@ -154,72 +164,57 @@ jobs:
             exit 0
           fi
           mkdir -p output/multibins output/singlebin
-          docker run --rm \
-            -v "$PWD/output:/output" \
+          docker run --rm -v "$PWD:/work" \
             "ghcr.io/pkgforge/devscripts/alpine-builder:${{ matrix.arch }}" \
-            bash -c '
-              set -e
-              cd "$(mktemp -d)"
-              URL="https://git.busybox.net/busybox"
-              git clone --filter="blob:none" --quiet "$URL" && cd busybox
-              git checkout "${{ needs.check.outputs.tag }}"
-              if [ "$(uname -m)" != "x86_64" ]; then
-                sed -i "/ENABLE_SHA1_HWACCEL/,/#endif/ { /sha1_process_block64_shaNI/ s/^.*$/\t\t#if defined(__GNUC__) \\&\\& (defined(__i386__) || defined(__x86_64__))\n\t\t|| ctx->process_block == sha1_process_block64_shaNI\n\t\t#endif/; }" libbb/hash_md5_sha.c
-              fi
-              export CFLAGS="-Os -flto=auto -B/usr/libexec/mold -g0 -pipe -static -w -Wno-error"
-              export CPPFLAGS="${CFLAGS}" CXXFLAGS="${CFLAGS}"
-              export LD="$(which mold)"
-              export LDFLAGS="-static -Wl,--Bstatic,--build-id=none,--no-dynamic-linker,--no-fatal-warnings,--static,--strip-all,-z,noexecstack"
-              make defconfig
-              sed -e "s/.*\<CONFIG_STATIC\>.*/CONFIG_STATIC=y/" \
-                  -e "s/.*\<CONFIG_TC\>.*/# CONFIG_TC is not set/" -i .config
-
-              printf "Upstream: "$URL"\nTag: %s\nArchitecture: %s\n" \
-                "${{ needs.check.outputs.tag }}" "${{ matrix.arch }}" > BUILD-INFO
-              tar -cJf "busybox-source-${{ matrix.arch }}-linux.tar.xz" \
-                --exclude=.git -C .. busybox
-
-              make -j"$(nproc)"
-              strip --strip-all busybox
-              cp -f busybox /output/singlebin/busybox
-
-              bash make_single_applets.sh || true
-              find . -type f -executable -name "busybox_[A-Z]*" | while read -r f; do
-                name="$(basename "$f" | sed "s/^busybox_//;s/^bb_//" | tr "[:upper:]_" "[:lower:]-")"
-                strip --strip-all "$f" 2>/dev/null
-                cp -f "$f" "/output/multibins/$name"
-              done
-              cp -f /output/multibins/test1 "/output/multibins/["
-              cp -f /output/multibins/test2 "/output/multibins/[["
-            '
+            bash /work/buildmake.sh "/work/output" \
+              "/work/sources/busybox-${{ needs.check.outputs.version }}.tar.bz2"
           touch output/.build-complete
 
       - name: Package
         run: |
-          cp -f LICENSE output/multibins/LICENSE
-          cp -f LICENSE output/singlebin/LICENSE
+          # Copying the original BusyBox LICENSE file instead of the local one
+          # cp -f LICENSE output/multibins/LICENSE
+          # cp -f LICENSE output/singlebin/LICENSE
           tar -cJf "busybox-multibins-${{ matrix.arch }}-linux.tar.xz" -C output/multibins .
           tar -cJf "busybox-singlebin-${{ matrix.arch }}-linux.tar.xz" -C output/singlebin .
 
       - name: Upload multibins artifact
         uses: actions/upload-artifact@v6
         with:
-          name: busybox-multibins-${{ matrix.arch }}-linux.tar.xz
+          name: busybox-multibins-${{ matrix.arch }}-linux
           path: busybox-multibins-${{ matrix.arch }}-linux.tar.xz
+
       - name: Upload singlebin artifact
         uses: actions/upload-artifact@v6
         with:
-          name: busybox-singlebin-${{ matrix.arch }}-linux.tar.xz
+          name: busybox-singlebin-${{ matrix.arch }}-linux
           path: busybox-singlebin-${{ matrix.arch }}-linux.tar.xz
-      - name: Upload BusyBox source artifact
+
+  sources:
+    name: Upload BusyBox sources
+    needs: check
+    if: needs.check.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download official source archive
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ARCHIVE="busybox-${VERSION}.tar.bz2"
+          curl --fail --location --silent --show-error \
+            "${SRC_DLS_URL}/${ARCHIVE}" -o "$ARCHIVE"
+
+      - name: Upload source archive unchanged
         uses: actions/upload-artifact@v6
         with:
-          name: busybox-source-${{ matrix.arch }}-linux
-          path: busybox-source-${{ matrix.arch }}-linux.tar.xz
+          name: busybox-source-input
+          path: busybox-${{ needs.check.outputs.version }}.tar.bz2
 
   release:
     name: Release
-    needs: [check, build]
+    needs: [check, sources, build]
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
@@ -236,6 +231,9 @@ jobs:
           body: |
             Busybox ${{ needs.check.outputs.version }} standalone static binaries.
 
-            Includes individually built applets and a single multicall binary for each architecture, statically linked with musl on Alpine.
-          files: artifacts/*
+            Includes individually built applets and a single multicall binary
+            for each architecture, statically linked with musl on Alpine.
+          files: |
+            artifacts/*.tar.xz
+            artifacts/*.tar.bz2
           make_latest: true
