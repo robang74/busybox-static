@@ -209,7 +209,7 @@ jobs:
       - name: Upload source archive unchanged
         uses: actions/upload-artifact@v6
         with:
-          name: busybox-source-input
+          name: busybox-source-${{ needs.check.outputs.version }}
           path: busybox-${{ needs.check.outputs.version }}.tar.bz2
 
   release:
@@ -222,6 +222,15 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+
+      - name: Unpack artifact zips to expose archives
+        run: |
+          mkdir -p release-files
+          for z in artifacts-raw/*.zip; do
+            [ -e "$z" ] || continue
+            unzip -o "$z" -d release-files
+          done
+          ls -la release-files
 
       - name: Create release
         uses: softprops/action-gh-release@v2

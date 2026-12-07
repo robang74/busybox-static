@@ -31,7 +31,7 @@ Forked from the original project from Rabindra Dhakal QaidVoid, in [pkgforge-dev
  2. busybox-singlebin-aarch64-linux.tar.xz
  3. busybox-multibins-x86_64-linux.tar.xz
  4. busybox-singlebin-x86_64-linux.tar.xz
- 5. Source code (tar.gz)
+ 5. busybox-sources-v1_38_0.tar.bz2 (original)
 
  The first two were containing multiple static binaries not a single busybox file.
  That was making sense because some systems have no 2MB of RAM to keep loaded with
