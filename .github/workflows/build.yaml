@@ -66,8 +66,13 @@ on:
         type: boolean
         required: true
         default: true
-      reuse_build_cache:
-        description: Reuse cached build output when available
+      reuse_build_cache_aarch64:
+        description: Reuse cached AArch64 build output when available
+        type: boolean
+        required: true
+        default: true
+      reuse_build_cache_x86_64:
+        description: Reuse cached x86_64 build output when available
         type: boolean
         required: true
         default: true
@@ -108,6 +113,7 @@ jobs:
           VERSION="$(echo "$TAG" | tr '_' '.')"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Check if release exists
         id: check
         env:
@@ -126,111 +132,127 @@ jobs:
             echo "should_build=true" >> "$GITHUB_OUTPUT"
           fi
 
+  sources:
+    name: Cache and upload BusyBox sources
+    needs: check
+    if: needs.check.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create source directory
+        run: mkdir -p sources
+
+      - name: Restore source cache
+        id: source-cache
+        uses: actions/cache@v4
+        with:
+          path: sources/busybox-${{ needs.check.outputs.version }}.tar.bz2
+          key: busybox-source-${{ needs.check.outputs.tag }}
+
+      - name: Download official source archive
+        if: steps.source-cache.outputs.cache-hit != 'true'
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          ARCHIVE="busybox-${VERSION}.tar.bz2"
+          echo "from ${SRC_DLS_URL}/${ARCHIVE}"
+          echo "to: sources/$ARCHIVE"
+          mkdir -p sources
+          curl --fail --location --silent --show-error \
+            "${SRC_DLS_URL}/${ARCHIVE}" \
+            -o "sources/$ARCHIVE"
+
+      - name: Upload source archive without ZIP wrapping
+        uses: actions/upload-artifact@v7
+        with:
+          path: sources/busybox-${{ needs.check.outputs.version }}.tar.bz2
+          archive: false
+          if-no-files-found: error
+
   build:
-    name: Build (${{ matrix.arch }})
+    name: Build ${{ matrix.target }} for ${{ matrix.arch }}
     needs: [check, sources]
     if: needs.check.outputs.should_build == 'true'
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
-        arch: [x86_64, aarch64]
+        include:
+          - arch: aarch64
+            target: multibins
+          - arch: aarch64
+            target: singlebin
+          - arch: x86_64
+            target: multibins
+          - arch: x86_64
+            target: singlebin
     steps:
       - uses: actions/checkout@v6
-
       - name: Download selected BusyBox source artifact
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
-          name: busybox-source-input
+          name: busybox-${{ needs.check.outputs.version }}.tar.bz2
           path: sources
 
-      - name: Prepare output directories
-        run: mkdir -p output/multibins output/singlebin
+      - name: Prepare output directory
+        run: mkdir -p "output/${{ matrix.target }}"
 
       - name: Cache build output
         id: build-cache
+        if: ${{ github.event_name != 'workflow_dispatch' || (matrix.arch == 'aarch64' && inputs.reuse_build_cache_aarch64) || (matrix.arch == 'x86_64' && inputs.reuse_build_cache_x86_64) }}
         uses: actions/cache@v4
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.reuse_build_cache }}
         with:
           path: output
-          key: busybox-build-${{ matrix.arch }}-${{ needs.check.outputs.tag }}-${{ hashFiles('.github/workflows/build.yaml', 'buildmake.sh') }}
+          key: busybox-build-${{ matrix.arch }}-${{ matrix.target }}-${{ needs.check.outputs.tag }}-${{ hashFiles('.github/workflows/build.yaml', 'buildmake.sh') }}
 
-      - name: Build
+      - name: Build ${{ matrix.target }}
         env:
-          CHECK_BUILD_CACHE: ${{ github.event_name != 'workflow_dispatch' || inputs.reuse_build_cache }}
+          REUSE_BUILD_CACHE: ${{ github.event_name != 'workflow_dispatch' || (matrix.arch == 'aarch64' && inputs.reuse_build_cache_aarch64) || (matrix.arch == 'x86_64' && inputs.reuse_build_cache_x86_64) }}
         run: |
-          if [ "$CHECK_BUILD_CACHE" = "true" ] && [ -f output/.build-complete ]; then
-            echo "Complete build output restored from cache; skipping compilation"
+          if [ "$REUSE_BUILD_CACHE" = "true" ] && [ -f output/.build-complete ]; then
+            echo "Complete ${{ matrix.target }} build output restored from cache; skipping compilation"
             exit 0
           fi
-          mkdir -p output/multibins output/singlebin
+          mkdir -p "output/${{ matrix.target }}"
           docker run --rm -v "$PWD:/work" \
             "ghcr.io/pkgforge/devscripts/alpine-builder:${{ matrix.arch }}" \
             bash /work/buildmake.sh "/work/output" \
-              "/work/sources/busybox-${{ needs.check.outputs.version }}.tar.bz2"
+              "/work/sources/busybox-${{ needs.check.outputs.version }}.tar.bz2" \
+              "${{ matrix.target }}"
           touch output/.build-complete
 
-      - name: Package
+      - name: Package ${{ matrix.target }}
         run: |
           # Copying the original BusyBox LICENSE file instead of the local one
           # cp -f LICENSE output/multibins/LICENSE
           # cp -f LICENSE output/singlebin/LICENSE
-          tar -cJf "busybox-multibins-${{ matrix.arch }}-linux.tar.xz" -C output/multibins .
-          tar -cJf "busybox-singlebin-${{ matrix.arch }}-linux.tar.xz" -C output/singlebin .
+          ARCHIVE="busybox-${{ matrix.target }}-${{ matrix.arch }}-linux.tar.xz"
+          tar -cJf "$ARCHIVE" -C "output/${{ matrix.target }}" .
 
-      - name: Upload multibins artifact
-        uses: actions/upload-artifact@v6
+      - name: Upload ${{ matrix.target }} archive without ZIP wrapping
+        uses: actions/upload-artifact@v7
         with:
-          name: busybox-multibins-${{ matrix.arch }}-linux
-          path: busybox-multibins-${{ matrix.arch }}-linux.tar.xz
-
-      - name: Upload singlebin artifact
-        uses: actions/upload-artifact@v6
-        with:
-          name: busybox-singlebin-${{ matrix.arch }}-linux
-          path: busybox-singlebin-${{ matrix.arch }}-linux.tar.xz
-
-  sources:
-    name: Upload BusyBox sources
-    needs: check
-    if: needs.check.outputs.should_build == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download official source archive
-        env:
-          VERSION: ${{ needs.check.outputs.version }}
-          TAG: ${{ needs.check.outputs.tag }}
-        run: |
-          set -euo pipefail
-          ARCHIVE="busybox-${VERSION}.tar.bz2"
-          curl --fail --location --silent --show-error \
-            "${SRC_DLS_URL}/${ARCHIVE}" -o "$ARCHIVE"
-
-      - name: Upload source archive unchanged
-        uses: actions/upload-artifact@v6
-        with:
-          name: busybox-source-${{ needs.check.outputs.version }}
-          path: busybox-${{ needs.check.outputs.version }}.tar.bz2
+          path: busybox-${{ matrix.target }}-${{ matrix.arch }}-linux.tar.xz
+          archive: false
+          if-no-files-found: error
 
   release:
     name: Release
     needs: [check, sources, build]
     runs-on: ubuntu-latest
     steps:
-      - name: Download artifacts
-        uses: actions/download-artifact@v7
+      - name: Download build and source artifacts
+        uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
 
-      - name: Unpack artifact zips to expose archives
+      - name: Check release files
         run: |
-          mkdir -p release-files
-          for z in artifacts-raw/*.zip; do
-            [ -e "$z" ] || continue
-            unzip -o "$z" -d release-files
-          done
-          ls -la release-files
+          find artifacts -maxdepth 1 -type f -printf '%f\n' | sort
+          test "$(find artifacts -maxdepth 1 -type f -name '*.tar.xz' | wc -l)" -eq 4
+          test "$(find artifacts -maxdepth 1 -type f -name '*.tar.bz2' | wc -l)" -eq 1
 
       - name: Create release
         uses: softprops/action-gh-release@v2
@@ -239,7 +261,6 @@ jobs:
           name: "Busybox ${{ needs.check.outputs.version }}"
           body: |
             Busybox ${{ needs.check.outputs.version }} standalone static binaries.
-
             Includes individually built applets and a single multicall binary
             for each architecture, statically linked with musl on Alpine.
           files: |
