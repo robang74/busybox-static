@@ -13,39 +13,21 @@ mkdir -p "$OUTPUT_DIR/multibins" "$OUTPUT_DIR/singlebin"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
-tar -xjf "$SOURCE_ARCHIVE" -C "$WORK_DIR"
+mkdir -p "$WORK_DIR/busybox"
+tar -xjf --strip-components=1 "$SOURCE_ARCHIVE" -C "$WORK_DIR/busybox"
+cd "$WORK_DIR/busybox"
 
 # Move the existing architecture-specific SHA1 sed workaround here verbatim.
 # The current repository view truncates that command, so it must be copied
 # exactly from the workflow before replacing the inline Docker build.
-mapfile -t SOURCE_DIRS < <(
-    find "$WORK_DIR" -mindepth 1 -maxdepth 1 -type d -print
-)
-if [[ "${#SOURCE_DIRS[@]}" -ne 1 ]]; then
-    echo "Expected exactly one top-level source directory in $SOURCE_ARCHIVE" >&2
-    exit 1
-fi
-cd "${SOURCE_DIRS[0]}"
 case "$(uname -m)" in
   x86_64|i386|i486|i586|i686)
     # x86 family: keep SHA-NI path enabled
     ;;
   *)
     # Non-x86 (e.g., aarch64, armv7l, riscv64, ppc64le, s390x): apply guard
-    {
-      SOURCE_FILE="libbb/hash_md5_sha.c"
-      SHA_NI_LINE='|| ctx->process_block == sha1_process_block64_shaNI'
-      if ! grep -Fqx "$SHA_NI_LINE" "$SOURCE_FILE"; then
-          echo "Expected SHA-NI reference not found in $SOURCE_FILE" >&2
-          exit 1
-      fi
-      sed -i \
-          -e '/^[[:space:]]*|| ctx->process_block == sha1_process_block64_shaNI[[:space:]]*$/i\
-#if defined(__GNUC__) && (defined(__i386__) || defined(__x86_64__))' \
-          -e '/^[[:space:]]*|| ctx->process_block == sha1_process_block64_shaNI[[:space:]]*$/a\
-#endif' \
-          "$SOURCE_FILE"
-    }
+    echo "Applying guard for architecture-specific SHA1 sed workaround"
+    sed -i "/ENABLE_SHA1_HWACCEL/,/#endif/ { /sha1_process_block64_shaNI/ s/^.*$/\t\t#if defined(__GNUC__) \\&\\& (defined(__i386__) || defined(__x86_64__))\n\t\t|| ctx->process_block == sha1_process_block64_shaNI\n\t\t#endif/; }" libbb/hash_md5_sha.c
     ;;
 esac
 

@@ -236,4 +236,4 @@ jobs:
           files: |
             artifacts/*.tar.xz
             artifacts/*.tar.bz2
-          make_latest: true
+          # make_latest: true
