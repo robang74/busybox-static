@@ -1,5 +1,6 @@
 # RAF: multibins in original, and singlebin added later
 #      two different solutions for two different needs
+# v2 : adding cache to fasten the building processes
 
 name: Build Busybox
 
@@ -54,8 +55,22 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - name: Prepare output directories
+        run: mkdir -p output/multibins output/singlebin
+
+      - name: Cache build output
+        id: build-cache
+        uses: actions/cache@v4
+        with:
+          path: output
+          key: busybox-build-${{ matrix.arch }}-${{ needs.check.outputs.tag }}-${{ hashFiles('.github/workflows/build.yaml') }}
+
       - name: Build
         run: |
+          if [ -f output/.build-complete ]; then
+            echo "Complete build output restored from cache; skipping compilation"
+            exit 0
+          fi
           mkdir -p output/multibins output/singlebin
           docker run --rm \
             -v "$PWD/output:/output" \
@@ -89,6 +104,7 @@ jobs:
               cp -f /output/multibins/test1 "/output/multibins/["
               cp -f /output/multibins/test2 "/output/multibins/[["
             '
+          touch output/.build-complete
 
       - name: Package
         run: |
