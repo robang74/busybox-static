@@ -14,7 +14,7 @@ WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 mkdir -p "$WORK_DIR/busybox"
-tar -xjf --strip-components=1 "$SOURCE_ARCHIVE" -C "$WORK_DIR/busybox"
+tar -xjf "$SOURCE_ARCHIVE" -C "$WORK_DIR/busybox" --strip-components=1
 cd "$WORK_DIR/busybox"
 
 # Move the existing architecture-specific SHA1 sed workaround here verbatim.
