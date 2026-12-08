@@ -201,9 +201,9 @@ jobs:
           VERSION: ${{ needs.check.outputs.version }}
           TAG: ${{ needs.check.outputs.tag }}
         run: |
-          set -euo pipefail
+          set -euox pipefail
           ARCHIVE="busybox-${VERSION}.tar.bz2"
-          curl --fail --location --silent --show-error \
+          curl  --show-error \
             "${SRC_DLS_URL}/${ARCHIVE}" -o "$ARCHIVE"
 
       - name: Upload source archive unchanged
