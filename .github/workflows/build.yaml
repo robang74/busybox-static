@@ -136,10 +136,10 @@ jobs:
       matrix:
         arch: [x86_64, aarch64]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Download selected BusyBox source artifact
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: busybox-source-input
           path: sources
@@ -179,13 +179,13 @@ jobs:
           tar -cJf "busybox-singlebin-${{ matrix.arch }}-linux.tar.xz" -C output/singlebin .
 
       - name: Upload multibins artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: busybox-multibins-${{ matrix.arch }}-linux
           path: busybox-multibins-${{ matrix.arch }}-linux.tar.xz
 
       - name: Upload singlebin artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: busybox-singlebin-${{ matrix.arch }}-linux
           path: busybox-singlebin-${{ matrix.arch }}-linux.tar.xz
@@ -207,7 +207,7 @@ jobs:
             "${SRC_DLS_URL}/${ARCHIVE}" -o "$ARCHIVE"
 
       - name: Upload source archive unchanged
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: busybox-source-input
           path: busybox-${{ needs.check.outputs.version }}.tar.bz2
@@ -224,7 +224,7 @@ jobs:
           merge-multiple: true
 
       - name: Create release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: "${{ needs.check.outputs.version }}"
           name: "Busybox ${{ needs.check.outputs.version }}"
