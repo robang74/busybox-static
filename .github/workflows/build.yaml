@@ -211,7 +211,8 @@ jobs:
         env:
           REUSE_BUILD_CACHE: ${{ github.event_name != 'workflow_dispatch' || (matrix.arch == 'aarch64' && inputs.reuse_build_cache_aarch64) || (matrix.arch == 'x86_64' && inputs.reuse_build_cache_x86_64) }}
         run: |
-          if [ "$REUSE_BUILD_CACHE" = "true" ] && [ -f output/.build-complete ]; then
+          MARKER="output/${{ matrix.target }}/.build-complete"
+          if [ "$REUSE_BUILD_CACHE" = "true" ] && [ -f "$MARKER" ]; then
             echo "Complete ${{ matrix.target }} build output restored from cache; skipping compilation"
             exit 0
           fi
@@ -221,7 +222,7 @@ jobs:
             bash /work/buildmake.sh "/work/output" \
               "/work/sources/busybox-${{ needs.check.outputs.version }}.tar.gz" \
               "${{ matrix.target }}"
-          touch output/.build-complete
+          touch "$MARKER"
 
       - name: Package ${{ matrix.target }}
         run: |
