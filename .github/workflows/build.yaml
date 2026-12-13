@@ -80,8 +80,8 @@ on:
         description: BusyBox source tag (required if the latest-version check is off; e.g. 1_38_0)
         type: string
         required: false
-  schedule:
-    - cron: "0 0 * * 0" # Weekly
+  # schedule:
+  #  - cron: "0 0 * * 0" # Weekly
 
 permissions:
   contents: write
