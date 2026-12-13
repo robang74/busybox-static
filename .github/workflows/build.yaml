@@ -143,7 +143,7 @@ jobs:
 
       - name: Restore source cache
         id: source-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: sources/busybox-${{ needs.check.outputs.version }}.tar.gz
           key: busybox-source-${{ needs.check.outputs.tag }}
@@ -189,7 +189,7 @@ jobs:
           - arch: x86_64
             target: singlebin
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Download selected BusyBox source artifact
         uses: actions/download-artifact@v8
         with:
@@ -256,7 +256,7 @@ jobs:
           test "$(find artifacts -maxdepth 1 -type f -name '*.tar.gz' | wc -l)" -eq 1
 
       - name: Create release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: "${{ needs.check.outputs.version }}"
           name: "Busybox ${{ needs.check.outputs.version }}"
