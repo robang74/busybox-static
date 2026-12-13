@@ -50,8 +50,8 @@
 name: Build Busybox
 
 env:
-  SRC_GIT_URL: https://git.busybox.net/busybox
-  SRC_DLS_URL: https://busybox.net/downloads
+  SRC_GIT_URL: https://github.com/robang74/busybox.git
+  SRC_DLS_URL: https://codeload.github.com/robang74/busybox/tar.gz/refs/tags
 
 on:
   workflow_dispatch:
@@ -145,27 +145,28 @@ jobs:
         id: source-cache
         uses: actions/cache@v4
         with:
-          path: sources/busybox-${{ needs.check.outputs.version }}.tar.bz2
+          path: sources/busybox-${{ needs.check.outputs.version }}.tar.gz
           key: busybox-source-${{ needs.check.outputs.tag }}
 
       - name: Download official source archive
         if: steps.source-cache.outputs.cache-hit != 'true'
         env:
           VERSION: ${{ needs.check.outputs.version }}
+          TAG: ${{ needs.check.outputs.tag }}
         run: |
           set -euo pipefail
-          ARCHIVE="busybox-${VERSION}.tar.bz2"
-          echo "from ${SRC_DLS_URL}/${ARCHIVE}"
+          ARCHIVE="busybox-${VERSION}.tar.gz"
+          echo "from ${SRC_DLS_URL}/${TAG}"
           echo "to: sources/$ARCHIVE"
           mkdir -p sources
-          curl --fail --location --silent --show-error \
-            "${SRC_DLS_URL}/${ARCHIVE}" \
+          curl --fail --location --show-error \
+            "${SRC_DLS_URL}/${TAG}" \
             -o "sources/$ARCHIVE"
 
       - name: Upload source archive without ZIP wrapping
         uses: actions/upload-artifact@v7
         with:
-          path: sources/busybox-${{ needs.check.outputs.version }}.tar.bz2
+          path: sources/busybox-${{ needs.check.outputs.version }}.tar.gz
           archive: false
           if-no-files-found: error
 
@@ -192,7 +193,7 @@ jobs:
       - name: Download selected BusyBox source artifact
         uses: actions/download-artifact@v8
         with:
-          name: busybox-${{ needs.check.outputs.version }}.tar.bz2
+          name: busybox-${{ needs.check.outputs.version }}.tar.gz
           path: sources
 
       - name: Prepare output directory
@@ -218,7 +219,7 @@ jobs:
           docker run --rm -v "$PWD:/work" \
             "ghcr.io/pkgforge/devscripts/alpine-builder:${{ matrix.arch }}" \
             bash /work/buildmake.sh "/work/output" \
-              "/work/sources/busybox-${{ needs.check.outputs.version }}.tar.bz2" \
+              "/work/sources/busybox-${{ needs.check.outputs.version }}.tar.gz" \
               "${{ matrix.target }}"
           touch output/.build-complete
 
@@ -252,7 +253,7 @@ jobs:
         run: |
           find artifacts -maxdepth 1 -type f -printf '%f\n' | sort
           test "$(find artifacts -maxdepth 1 -type f -name '*.tar.xz' | wc -l)" -eq 4
-          test "$(find artifacts -maxdepth 1 -type f -name '*.tar.bz2' | wc -l)" -eq 1
+          test "$(find artifacts -maxdepth 1 -type f -name '*.tar.gz' | wc -l)" -eq 1
 
       - name: Create release
         uses: softprops/action-gh-release@v2
@@ -265,5 +266,5 @@ jobs:
             for each architecture, statically linked with musl on Alpine.
           files: |
             artifacts/*.tar.xz
-            artifacts/*.tar.bz2
+            artifacts/*.tar.gz
           # make_latest: true
