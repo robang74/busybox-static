@@ -39,7 +39,12 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 mkdir -p "$WORK_DIR/busybox"
 
 mkdir -p "$WORK_DIR/busybox"
-tar -xjf "$SOURCE_ARCHIVE" -C "$WORK_DIR/busybox"  --strip-components=1
+if echo "$SOURCE_ARCHIVE" | grep -qe ".bz$"; then
+	opts=xjf
+else
+	opts=xzf
+fi
+	tar -$opts "$SOURCE_ARCHIVE" -C "$WORK_DIR/busybox"  --strip-components=1
 cd "$WORK_DIR/busybox"
 
 # Move the existing architecture-specific SHA1 sed workaround here verbatim.
